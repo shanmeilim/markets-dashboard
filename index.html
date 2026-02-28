@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Overnight Markets Dashboard</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Playfair+Display:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0c0f; --surface: #111418; --border: #1e2329;
+    --text: #e8e6e0; --muted: #6b7280; --gold-accent: #c9a84c;
+    --green: #22c55e; --red: #ef4444; --blue: #3b82f6; --orange: #f97316;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:var(--bg); color:var(--text); font-family:'Space Mono',monospace; min-height:100vh; overflow-x:hidden; }
+  body::before { content:''; position:fixed; inset:0; background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E"); pointer-events:none; z-index:0; }
+
+  /* API KEY SETUP SCREEN */
+  #setupScreen {
+    position:fixed; inset:0; background:var(--bg); z-index:200;
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:20px; padding:24px;
+  }
+  #setupScreen.hidden { display:none; }
+  .setup-box { background:var(--surface); border:1px solid var(--border); padding:36px; max-width:480px; width:100%; }
+  .setup-logo { font-family:'Playfair Display',serif; font-size:1.6rem; color:var(--gold-accent); margin-bottom:4px; }
+  .setup-sub { font-size:0.65rem; color:var(--muted); letter-spacing:0.15em; text-transform:uppercase; margin-bottom:24px; }
+  .setup-label { font-size:0.65rem; letter-spacing:0.12em; text-transform:uppercase; color:var(--muted); margin-bottom:8px; display:block; }
+  .setup-input {
+    width:100%; background:var(--bg); border:1px solid var(--border); color:var(--text);
+    font-family:'Space Mono',monospace; font-size:0.78rem; padding:12px 14px;
+    outline:none; transition:border-color 0.2s;
+  }
+  .setup-input:focus { border-color:var(--gold-accent); }
+  .setup-hint { font-size:0.62rem; color:var(--muted); margin-top:8px; line-height:1.6; }
+  .setup-hint a { color:var(--gold-accent); text-decoration:none; }
+  .setup-btn {
+    width:100%; margin-top:20px; background:var(--gold-accent); color:var(--bg);
+    border:none; padding:14px; font-family:'Space Mono',monospace; font-size:0.75rem;
+    font-weight:700; letter-spacing:0.1em; text-transform:uppercase; cursor:pointer; transition:opacity 0.2s;
+  }
+  .setup-btn:hover { opacity:0.85; }
+  .setup-note { font-size:0.6rem; color:var(--muted); text-align:center; line-height:1.6; max-width:480px; }
+
+  /* LOADING */
+  #loadingOverlay { position:fixed; inset:0; background:var(--bg); z-index:100; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:24px; transition:opacity 0.6s; }
+  #loadingOverlay.hidden { opacity:0; pointer-events:none; }
+  .loading-title { font-family:'Playfair Display',serif; font-size:1.8rem; color:var(--gold-accent); }
+  .loading-subtitle { font-size:0.68rem; color:var(--muted); letter-spacing:0.15em; text-transform:uppercase; }
+  .loading-bars { display:flex; gap:5px; align-items:flex-end; height:36px; }
+  .loading-bar { width:5px; background:var(--gold-accent); border-radius:2px; animation:barBounce 1s ease-in-out infinite; }
+  .loading-bar:nth-child(1){animation-delay:0s} .loading-bar:nth-child(2){animation-delay:.1s}
+  .loading-bar:nth-child(3){animation-delay:.2s} .loading-bar:nth-child(4){animation-delay:.3s}
+  .loading-bar:nth-child(5){animation-delay:.4s}
+  @keyframes barBounce { 0%,100%{height:6px;opacity:.3} 50%{height:36px;opacity:1} }
+  .loading-steps { display:flex; flex-direction:column; gap:6px; min-width:280px; }
+  .step { display:flex; align-items:center; gap:10px; font-size:0.68rem; color:var(--muted); transition:color 0.3s; }
+  .step.active { color:var(--text); } .step.done { color:var(--green); }
+  .step-dot { width:8px; height:8px; border-radius:50%; border:1px solid var(--muted); flex-shrink:0; transition:all 0.3s; }
+  .step.active .step-dot { border-color:var(--gold-accent); background:var(--gold-accent); }
+  .step.done .step-dot { border-color:var(--green); background:var(--green); }
+
+  /* MAIN */
+  .container { position:relative; z-index:1; max-width:1100px; margin:0 auto; padding:48px 24px; }
+  header { display:flex; justify-content:space-between; align-items:flex-end; margin-bottom:48px; border-bottom:1px solid var(--border); padding-bottom:24px; animation:fadeUp 0.6s ease both; }
+  .header-left h1 { font-family:'Playfair Display',serif; font-size:clamp(2rem,5vw,3.2rem); font-weight:900; letter-spacing:-1px; }
+  .header-left h1 span { color:var(--gold-accent); }
+  .header-left .subtitle { font-size:0.72rem; color:var(--muted); letter-spacing:0.15em; text-transform:uppercase; margin-top:6px; }
+  .header-right { text-align:right; }
+  .timestamp { font-size:0.72rem; color:var(--muted); letter-spacing:0.08em; }
+  .live-badge { display:inline-flex; align-items:center; gap:6px; background:rgba(34,197,94,.1); border:1px solid rgba(34,197,94,.3); color:var(--green); padding:4px 10px; font-size:0.65rem; letter-spacing:0.12em; margin-bottom:6px; }
+  .live-dot { width:6px; height:6px; border-radius:50%; background:var(--green); animation:pulse 1.5s infinite; }
+
+  .cards-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:20px; margin-bottom:32px; }
+  .card { background:var(--surface); border:1px solid var(--border); padding:28px; position:relative; overflow:hidden; animation:fadeUp 0.6s ease both; transition:border-color 0.3s; }
+  .card:hover { border-color:rgba(201,168,76,.3); }
+  .card::before { content:''; position:absolute; top:0; left:0; right:0; height:2px; }
+  .card.gold::before { background:linear-gradient(90deg,var(--gold-accent),#f5d78e); }
+  .card.gas::before  { background:linear-gradient(90deg,var(--blue),#60a5fa); }
+  .card.lng::before  { background:linear-gradient(90deg,var(--orange),#fb923c); }
+  .card:nth-child(1){animation-delay:.1s} .card:nth-child(2){animation-delay:.2s} .card:nth-child(3){animation-delay:.3s}
+  .card-header { display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:20px; }
+  .card-label { font-size:0.65rem; letter-spacing:0.15em; text-transform:uppercase; color:var(--muted); }
+  .card-icon { font-size:1.4rem; opacity:0.6; }
+  .card-name { font-family:'Playfair Display',serif; font-size:1.3rem; font-weight:700; color:var(--text); margin-top:2px; }
+  .price-block { margin-bottom:20px; }
+  .price { font-size:2.4rem; font-weight:700; letter-spacing:-1px; line-height:1; }
+  .price.gold{color:var(--gold-accent)} .price.blue{color:var(--blue)} .price.orange{color:var(--orange)}
+  .price-unit { font-size:0.68rem; color:var(--muted); margin-top:4px; letter-spacing:0.05em; }
+  .change-row { display:flex; align-items:center; gap:10px; margin-top:16px; padding-top:16px; border-top:1px solid var(--border); flex-wrap:wrap; }
+  .change-badge { display:inline-flex; align-items:center; gap:4px; padding:4px 10px; font-size:0.75rem; font-weight:700; white-space:nowrap; }
+  .change-badge.up   { background:rgba(34,197,94,.1); color:var(--green); border:1px solid rgba(34,197,94,.2); }
+  .change-badge.down { background:rgba(239,68,68,.1); color:var(--red);   border:1px solid rgba(239,68,68,.2); }
+  .change-badge.flat { background:rgba(107,114,128,.1); color:var(--muted); border:1px solid rgba(107,114,128,.2); }
+  .change-label { font-size:0.68rem; color:var(--muted); }
+  .stats-row { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:16px; }
+  .stat-item { background:rgba(255,255,255,.02); border:1px solid var(--border); padding:10px 12px; }
+  .stat-label { font-size:0.6rem; letter-spacing:0.1em; text-transform:uppercase; color:var(--muted); margin-bottom:4px; }
+  .stat-value { font-size:0.85rem; font-weight:700; color:var(--text); }
+  .context-box { background:rgba(201,168,76,.04); border:1px solid rgba(201,168,76,.15); padding:16px; margin-top:12px; }
+  .context-box p { font-size:0.7rem; line-height:1.6; color:var(--muted); }
+
+  .summary-strip { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); border:1px solid var(--border); margin-top:8px; animation:fadeUp 0.6s 0.5s ease both; }
+  .strip-item { padding:16px 20px; border-right:1px solid var(--border); display:flex; flex-direction:column; gap:4px; }
+  .strip-item:last-child { border-right:none; }
+  .strip-label { font-size:0.6rem; letter-spacing:0.12em; text-transform:uppercase; color:var(--muted); }
+  .strip-value { font-size:0.9rem; font-weight:700; color:var(--text); }
+
+  footer { margin-top:40px; padding-top:20px; border-top:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; animation:fadeUp 0.6s 0.6s ease both; flex-wrap:wrap; gap:8px; }
+  footer p { font-size:0.62rem; color:var(--muted); letter-spacing:0.05em; }
+  .footer-actions { display:flex; align-items:center; gap:12px; }
+  .refresh-btn { background:none; border:1px solid var(--border); color:var(--muted); font-family:'Space Mono',monospace; font-size:0.62rem; letter-spacing:0.1em; padding:6px 14px; cursor:pointer; text-transform:uppercase; transition:all 0.2s; }
+  .refresh-btn:hover { border-color:var(--gold-accent); color:var(--gold-accent); }
+  .reset-btn { background:none; border:none; color:var(--muted); font-family:'Space Mono',monospace; font-size:0.58rem; letter-spacing:0.08em; cursor:pointer; text-decoration:underline; opacity:0.5; }
+  .reset-btn:hover { opacity:1; }
+
+  .error-banner { display:none; background:rgba(239,68,68,.08); border:1px solid rgba(239,68,68,.2); color:var(--red); padding:12px 16px; font-size:0.7rem; margin-bottom:20px; }
+
+  @keyframes fadeUp { from{opacity:0;transform:translateY(16px)} to{opacity:1;transform:translateY(0)} }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
+</style>
+</head>
+<body>
+
+<!-- API KEY SETUP (shown once) -->
+<div id="setupScreen">
+  <div class="setup-box">
+    <div class="setup-logo">Overnight Markets</div>
+    <div class="setup-sub">First-time setup · 30 seconds</div>
+    <label class="setup-label" for="apiKeyInput">Your Anthropic API Key</label>
+    <input class="setup-input" id="apiKeyInput" type="password" placeholder="sk-ant-..." autocomplete="off" />
+    <div class="setup-hint">
+      Get a free key at <a href="https://console.anthropic.com" target="_blank">console.anthropic.com</a> → API Keys → Create Key.<br>
+      Your key is saved only in your browser (localStorage). It never leaves your device except to call the Anthropic API directly.
+    </div>
+    <button class="setup-btn" onclick="saveKey()">Save Key & Load Dashboard →</button>
+  </div>
+  <div class="setup-note">🔒 Your API key is stored locally in your browser only.<br>This page never sends your key anywhere except directly to Anthropic.</div>
+</div>
+
+<!-- LOADING -->
+<div id="loadingOverlay" class="hidden">
+  <div class="loading-title">Overnight Markets</div>
+  <div class="loading-bars">
+    <div class="loading-bar"></div><div class="loading-bar"></div><div class="loading-bar"></div>
+    <div class="loading-bar"></div><div class="loading-bar"></div>
+  </div>
+  <div class="loading-steps">
+    <div class="step" id="step1"><div class="step-dot"></div>Searching gold prices…</div>
+    <div class="step" id="step2"><div class="step-dot"></div>Searching natural gas prices…</div>
+    <div class="step" id="step3"><div class="step-dot"></div>Searching LNG / TTF prices…</div>
+    <div class="step" id="step4"><div class="step-dot"></div>Compiling your briefing…</div>
+  </div>
+  <div class="loading-subtitle">Fetching live data · Please wait</div>
+</div>
+
+<!-- DASHBOARD -->
+<div class="container">
+  <header>
+    <div class="header-left">
+      <h1>Overnight <span>Markets</span></h1>
+      <p class="subtitle">Energy & Precious Metals · Asia-Pacific Session</p>
+    </div>
+    <div class="header-right">
+      <div class="live-badge"><span class="live-dot"></span> LIVE DATA</div>
+      <p class="timestamp" id="headerDate"></p>
+    </div>
+  </header>
+
+  <div class="error-banner" id="errorBanner">⚠ Could not fully fetch live data. Check your API key or network.</div>
+
+  <div class="cards-grid">
+    <div class="card gold">
+      <div class="card-header">
+        <div><div class="card-label">Precious Metal</div><div class="card-name">Gold (XAU/USD)</div></div>
+        <div class="card-icon">⬡</div>
+      </div>
+      <div class="price-block">
+        <div class="price gold" id="goldPrice">—</div>
+        <div class="price-unit">USD per troy ounce · Spot</div>
+      </div>
+      <div class="change-row">
+        <span class="change-badge flat" id="goldBadge">—</span>
+        <span class="change-label" id="goldChangeLabel">Loading…</span>
+      </div>
+      <div class="stats-row">
+        <div class="stat-item"><div class="stat-label">Day High</div><div class="stat-value" id="goldHigh">—</div></div>
+        <div class="stat-item"><div class="stat-label">Day Low</div><div class="stat-value" id="goldLow">—</div></div>
+        <div class="stat-item"><div class="stat-label">Change $</div><div class="stat-value" id="goldChangeDollar">—</div></div>
+        <div class="stat-item"><div class="stat-label">Change %</div><div class="stat-value" id="goldChangePct">—</div></div>
+      </div>
+      <div class="context-box"><p id="goldContext">Fetching market context…</p></div>
+    </div>
+
+    <div class="card gas">
+      <div class="card-header">
+        <div><div class="card-label">US Natural Gas</div><div class="card-name">Henry Hub (NG)</div></div>
+        <div class="card-icon">◈</div>
+      </div>
+      <div class="price-block">
+        <div class="price blue" id="gasPrice">—</div>
+        <div class="price-unit">USD/MMBtu · NYMEX Futures</div>
+      </div>
+      <div class="change-row">
+        <span class="change-badge flat" id="gasBadge">—</span>
+        <span class="change-label" id="gasChangeLabel">Loading…</span>
+      </div>
+      <div class="stats-row">
+        <div class="stat-item"><div class="stat-label">Day High</div><div class="stat-value" id="gasHigh">—</div></div>
+        <div class="stat-item"><div class="stat-label">Day Low</div><div class="stat-value" id="gasLow">—</div></div>
+        <div class="stat-item"><div class="stat-label">Change $</div><div class="stat-value" id="gasChangeDollar">—</div></div>
+        <div class="stat-item"><div class="stat-label">Change %</div><div class="stat-value" id="gasChangePct">—</div></div>
+      </div>
+      <div class="context-box"><p id="gasContext">Fetching market context…</p></div>
+    </div>
+
+    <div class="card lng">
+      <div class="card-header">
+        <div><div class="card-label">Liquefied Natural Gas</div><div class="card-name">LNG — JKM / TTF</div></div>
+        <div class="card-icon">◎</div>
+      </div>
+      <div class="price-block">
+        <div class="price orange" id="lngPrice">—</div>
+        <div class="price-unit">USD/MMBtu · Asia JKM Spot</div>
+      </div>
+      <div class="change-row">
+        <span class="change-badge flat" id="lngBadge">—</span>
+        <span class="change-label" id="lngChangeLabel">Loading…</span>
+      </div>
+      <div class="stats-row">
+        <div class="stat-item"><div class="stat-label">TTF (EUR/MWh)</div><div class="stat-value" id="lngTTF">—</div></div>
+        <div class="stat-item"><div class="stat-label">EU Storage</div><div class="stat-value" id="lngStorage">—</div></div>
+        <div class="stat-item"><div class="stat-label">US LNG Exports</div><div class="stat-value" id="lngExports">—</div></div>
+        <div class="stat-item"><div class="stat-label">Trend</div><div class="stat-value" id="lngTrend">—</div></div>
+      </div>
+      <div class="context-box"><p id="lngContext">Fetching market context…</p></div>
+    </div>
+  </div>
+
+  <div class="summary-strip">
+    <div class="strip-item"><div class="strip-label">Session Sentiment</div><div class="strip-value" id="sentiment">—</div></div>
+    <div class="strip-item"><div class="strip-label">Key Driver</div><div class="strip-value" id="keyDriver">—</div></div>
+    <div class="strip-item"><div class="strip-label">Key Risk</div><div class="strip-value" id="keyRisk">—</div></div>
+    <div class="strip-item"><div class="strip-label">Watch Today</div><div class="strip-value" id="watchToday">—</div></div>
+  </div>
+
+  <footer>
+    <p>Sources: Web search · AI-compiled · Not financial advice</p>
+    <div class="footer-actions">
+      <p id="genTime"></p>
+      <button class="refresh-btn" onclick="loadDashboard()">↻ Refresh</button>
+      <button class="reset-btn" onclick="resetKey()">change API key</button>
+    </div>
+  </footer>
+</div>
+
+<script>
+  // ── API Key management ──────────────────────────────────────────
+  function getKey() { return localStorage.getItem('omg_api_key'); }
+
+  function saveKey() {
+    const key = document.getElementById('apiKeyInput').value.trim();
+    if (!key.startsWith('sk-ant-')) {
+      alert('That doesn\'t look like a valid Anthropic API key (should start with sk-ant-)');
+      return;
+    }
+    localStorage.setItem('omg_api_key', key);
+    document.getElementById('setupScreen').classList.add('hidden');
+    loadDashboard();
+  }
+
+  function resetKey() {
+    localStorage.removeItem('omg_api_key');
+    location.reload();
+  }
+
+  // ── Init ────────────────────────────────────────────────────────
+  const now = new Date();
+  const dateStr = now.toLocaleDateString('en-SG', { weekday:'short', day:'numeric', month:'short', year:'numeric' }).toUpperCase();
+  const timeStr = now.toLocaleTimeString('en-SG', { hour:'2-digit', minute:'2-digit', timeZoneName:'short' });
+  document.getElementById('headerDate').textContent = `${dateStr} · ${timeStr}`;
+
+  // Show setup or go straight to dashboard
+  if (getKey()) {
+    document.getElementById('setupScreen').classList.add('hidden');
+    loadDashboard();
+  }
+
+  // ── Helpers ─────────────────────────────────────────────────────
+  function setStep(n) {
+    for (let i = 1; i <= 4; i++) {
+      const el = document.getElementById(`step${i}`);
+      el.className = 'step' + (i < n ? ' done' : i === n ? ' active' : '');
+    }
+  }
+
+  function setBadge(id, direction, text) {
+    const el = document.getElementById(id);
+    el.className = 'change-badge ' + (direction === 'up' ? 'up' : direction === 'down' ? 'down' : 'flat');
+    el.textContent = direction === 'up' ? `▲ ${text}` : direction === 'down' ? `▼ ${text}` : `— ${text}`;
+  }
+
+  function setText(id, val) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = val || '—';
+  }
+
+  async function callClaude(prompt) {
+    const res = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-api-key": getKey(),
+        "anthropic-version": "2023-06-01",
+        "anthropic-dangerous-direct-browser-access": "true"
+      },
+      body: JSON.stringify({
+        model: "claude-sonnet-4-6",
+        max_tokens: 1000,
+        tools: [{ type: "web_search_20250305", name: "web_search" }],
+        messages: [{ role: "user", content: prompt }]
+      })
+    });
+    const data = await res.json();
+    if (data.error) throw new Error(data.error.message);
+    const text = (data.content || []).map(b => b.type === 'text' ? b.text : '').join('');
+    const clean = text.replace(/```json|```/g, '').trim();
+    const start = clean.indexOf('{'), end = clean.lastIndexOf('}');
+    if (start === -1 || end === -1) throw new Error('No JSON in response');
+    return JSON.parse(clean.slice(start, end + 1));
+  }
+
+  // ── Main load ───────────────────────────────────────────────────
+  async function loadDashboard() {
+    document.getElementById('loadingOverlay').classList.remove('hidden');
+    document.getElementById('errorBanner').style.display = 'none';
+    const today = now.toLocaleDateString('en-SG', { day:'numeric', month:'long', year:'numeric' });
+    let hasError = false;
+
+    setStep(1);
+    let gold = {};
+    try {
+      gold = await callClaude(`Today is ${today}. Search the web for the latest gold spot price (XAU/USD). Return ONLY valid JSON:
+{"price":"$X,XXX","dayHigh":"$X,XXX","dayLow":"$X,XXX","changeDollar":"+$XX","changePct":"+X.X%","direction":"up","changeLabel":"short phrase","context":"2-3 sentences of market context"}`);
+    } catch(e) { console.error('Gold error:', e); hasError = true; }
+
+    setStep(2);
+    let gas = {};
+    try {
+      gas = await callClaude(`Today is ${today}. Search the web for the latest Henry Hub natural gas futures price in USD/MMBtu. Return ONLY valid JSON:
+{"price":"$X.XX","dayHigh":"$X.XX","dayLow":"$X.XX","changeDollar":"-$X.XX","changePct":"-X.X%","direction":"down","changeLabel":"short phrase","context":"2-3 sentences of market context"}`);
+    } catch(e) { console.error('Gas error:', e); hasError = true; }
+
+    setStep(3);
+    let lng = {};
+    try {
+      lng = await callClaude(`Today is ${today}. Search the web for latest LNG prices: Asia JKM spot (USD/MMBtu), European TTF (EUR/MWh), EU gas storage %, and US LNG export volumes (Bcfd). Return ONLY valid JSON:
+{"price":"$XX.XX","ttf":"€XX/MWh","euStorage":"XX%","usExports":"XX Bcfd","trend":"Firming","direction":"up","changeLabel":"short phrase","context":"2-3 sentences of market context"}`);
+    } catch(e) { console.error('LNG error:', e); hasError = true; }
+
+    setStep(4);
+    let summary = {};
+    try {
+      summary = await callClaude(`Gold: ${gold.price||'n/a'} (${gold.changePct||'n/a'}), Henry Hub: ${gas.price||'n/a'} (${gas.changePct||'n/a'}), LNG JKM: ${lng.price||'n/a'}. Date: ${today}. Return ONLY valid JSON:
+{"sentiment":"X · Y","keyDriver":"short phrase","keyRisk":"short phrase","watchToday":"short phrase"}`);
+    } catch(e) { console.error('Summary error:', e); hasError = true; }
+
+    // Render
+    setText('goldPrice', gold.price); setText('goldHigh', gold.dayHigh); setText('goldLow', gold.dayLow);
+    setText('goldChangeDollar', gold.changeDollar); setText('goldChangePct', gold.changePct);
+    if (gold.direction) setBadge('goldBadge', gold.direction, gold.changePct || gold.direction);
+    setText('goldChangeLabel', gold.changeLabel); setText('goldContext', gold.context);
+
+    setText('gasPrice', gas.price); setText('gasHigh', gas.dayHigh); setText('gasLow', gas.dayLow);
+    setText('gasChangeDollar', gas.changeDollar); setText('gasChangePct', gas.changePct);
+    if (gas.direction) setBadge('gasBadge', gas.direction, gas.changePct || gas.direction);
+    setText('gasChangeLabel', gas.changeLabel); setText('gasContext', gas.context);
+
+    setText('lngPrice', lng.price); setText('lngTTF', lng.ttf); setText('lngStorage', lng.euStorage);
+    setText('lngExports', lng.usExports); setText('lngTrend', lng.trend);
+    if (lng.direction) setBadge('lngBadge', lng.direction, lng.trend || lng.direction);
+    setText('lngChangeLabel', lng.changeLabel); setText('lngContext', lng.context);
+
+    setText('sentiment', summary.sentiment); setText('keyDriver', summary.keyDriver);
+    setText('keyRisk', summary.keyRisk); setText('watchToday', summary.watchToday);
+
+    if (hasError) document.getElementById('errorBanner').style.display = 'block';
+    setText('genTime', `Updated ${new Date().toLocaleTimeString('en-SG', { hour:'2-digit', minute:'2-digit' })}`);
+    setTimeout(() => document.getElementById('loadingOverlay').classList.add('hidden'), 400);
+  }
+
+  // Allow Enter key on API input
+  document.getElementById('apiKeyInput')?.addEventListener('keydown', e => { if (e.key === 'Enter') saveKey(); });
+</script>
+</body>
+</html>
